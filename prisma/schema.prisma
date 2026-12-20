@@ -1,0 +1,287 @@
+// Sistema COLÉGIO — Registro de Classe Online (RCO)
+// Turma ativa: 1º TDS (Técnico em Desenvolvimento de Sistemas)
+// Compatível com SQLite local e Vercel Serverless (cópia para /tmp) + pronto para PostgreSQL.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String   @id @default(cuid())
+  name           String
+  email          String   @unique
+  passwordHash   String
+  role           String   @default("PROFESSOR") // ADMIN | PROFESSOR | COORDENACAO
+  active         Boolean  @default(true)
+  avatarInitials String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  sessions              Session[]
+  teacherProfile        Teacher?
+  authoredOccurrences   Occurrence[]         @relation("OccurrenceAuthor")
+  editedOccurrences     Occurrence[]         @relation("OccurrenceLastEditor")
+  occurrenceRevisions   OccurrenceRevision[]
+  updatedGrades         Grade[]              @relation("GradeUpdatedBy")
+  gradeHistories        GradeHistory[]
+  auditLogs             AuditLog[]
+  notifications         Notification[]
+  createdEnrollments    Enrollment[]
+  updatedSchoolSettings SchoolSettings[]
+}
+
+model LoginRateLimit {
+  id           String    @id @default(cuid())
+  ipHash       String    @unique
+  attempts     Int       @default(0)
+  windowStart  DateTime  @default(now())
+  blockedUntil DateTime?
+  updatedAt    DateTime  @updatedAt
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  code        String           @unique
+  name        String
+  description String
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  id           String     @id @default(cuid())
+  role         String // ADMIN | PROFESSOR | COORDENACAO
+  permissionId String
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([role, permissionId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Teacher {
+  id               String               @id @default(cuid())
+  userId           String               @unique
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  registrationCode String               @unique
+  specialty        String
+  phone            String?
+  active           Boolean              @default(true)
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  assignments      TeachingAssignment[]
+}
+
+model Subject {
+  id             String               @id @default(cuid())
+  name           String               @unique
+  code           String               @unique
+  active         Boolean              @default(true)
+  createdAt      DateTime             @default(now())
+  assignments    TeachingAssignment[]
+  grades         Grade[]
+  gradeHistories GradeHistory[]
+}
+
+model SchoolClass {
+  id          String               @id @default(cuid())
+  name        String
+  gradeLevel  String
+  schoolYear  Int
+  shift       String // MANHA | TARDE | NOITE | INTEGRAL
+  active      Boolean              @default(true)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  assignments TeachingAssignment[]
+  enrollments Enrollment[]
+  grades      Grade[]
+  occurrences Occurrence[]
+
+  @@unique([name, schoolYear])
+}
+
+model TeachingAssignment {
+  id            String      @id @default(cuid())
+  teacherId     String
+  teacher       Teacher     @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  schoolClassId String
+  schoolClass   SchoolClass @relation(fields: [schoolClassId], references: [id], onDelete: Cascade)
+  subjectId     String
+  subject       Subject     @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([teacherId, schoolClassId, subjectId])
+}
+
+model Student {
+  id                 String   @id @default(cuid())
+  fullName           String
+  registrationNumber String   @unique
+  email              String?
+  birthDate          String // YYYY-MM-DD
+  guardianName       String
+  guardianPhone      String?
+  guardianEmail      String?
+  address            String?
+  status             String   @default("ATIVO") // ATIVO | EM_ACOMPANHAMENTO | TRANSFERIDO | INATIVO
+  pedagogicalSummary String?
+  isDemo             Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  enrollments    Enrollment[]
+  grades         Grade[]
+  gradeHistories GradeHistory[]
+  occurrences    Occurrence[]
+  auditLogs      AuditLog[]
+}
+
+model Enrollment {
+  id            String      @id @default(cuid())
+  studentId     String
+  student       Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  schoolClassId String
+  schoolClass   SchoolClass @relation(fields: [schoolClassId], references: [id], onDelete: Cascade)
+  schoolYear    Int
+  status        String      @default("ATIVA") // ATIVA | REMOVIDA | TRANSFERIDA | CONCLUIDA
+  enrolledAt    DateTime    @default(now())
+  endedAt       DateTime?
+  endReason     String?
+  createdById   String?
+  createdBy     User?       @relation(fields: [createdById], references: [id], onDelete: SetNull)
+}
+
+model Grade {
+  id            String      @id @default(cuid())
+  studentId     String
+  student       Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  schoolClassId String
+  schoolClass   SchoolClass @relation(fields: [schoolClassId], references: [id], onDelete: Cascade)
+  subjectId     String
+  subject       Subject     @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  schoolYear    Int
+  trimester1    Float?
+  trimester2    Float?
+  trimester3    Float?
+  finalSum      Float       @default(0) // Soma dos três trimestres
+  annualAverage Float       @default(0) // Média aritmética dos três trimestres (finalSum / 3)
+  updatedById   String?
+  updatedBy     User?       @relation("GradeUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  histories GradeHistory[]
+
+  @@unique([studentId, schoolClassId, subjectId, schoolYear])
+}
+
+model GradeHistory {
+  id                    String   @id @default(cuid())
+  gradeId               String
+  grade                 Grade    @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  studentId             String
+  student               Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subjectId             String
+  subject               Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  previousT1            Float?
+  previousT2            Float?
+  previousT3            Float?
+  newT1                 Float?
+  newT2                 Float?
+  newT3                 Float?
+  previousAnnualAverage Float
+  newAnnualAverage      Float
+  reason                String?
+  changedById           String?
+  changedBy             User?    @relation(fields: [changedById], references: [id], onDelete: SetNull)
+  changedAt             DateTime @default(now())
+}
+
+model Occurrence {
+  id              String               @id @default(cuid())
+  studentId       String
+  student         Student              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  schoolClassId   String
+  schoolClass     SchoolClass          @relation(fields: [schoolClassId], references: [id], onDelete: Cascade)
+  type            String // ANOTACAO_PEDAGOGICA | ADVERTENCIA_VERBAL | ADVERTENCIA_ESCRITA | SUSPENSAO | ELOGIO | ACOMPANHAMENTO | OUTROS
+  occurredAt      DateTime
+  description     String
+  additionalNotes String?
+  status          String               @default("REGISTRADA") // REGISTRADA | ABERTA | EM_ACOMPANHAMENTO | RESOLVIDA
+  authorId        String
+  author          User                 @relation("OccurrenceAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  lastEditedById  String?
+  lastEditedBy    User?                @relation("OccurrenceLastEditor", fields: [lastEditedById], references: [id], onDelete: SetNull)
+  lastEditedAt    DateTime?
+  editCount       Int                  @default(0)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  revisions       OccurrenceRevision[]
+}
+
+model OccurrenceRevision {
+  id                      String     @id @default(cuid())
+  occurrenceId            String
+  occurrence              Occurrence @relation(fields: [occurrenceId], references: [id], onDelete: Cascade)
+  previousType            String
+  previousOccurredAt      DateTime
+  previousDescription     String
+  previousAdditionalNotes String?
+  previousStatus          String
+  editReason              String
+  editedById              String?
+  editedBy                User?      @relation(fields: [editedById], references: [id], onDelete: SetNull)
+  editedAt                DateTime   @default(now())
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorId      String?
+  actor        User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorName    String
+  actorRole    String
+  action       String
+  entityType   String
+  entityId     String
+  summary      String
+  metadataJson String?
+  studentId    String?
+  student      Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+}
+
+model SchoolSettings {
+  id                      String   @id @default("default")
+  schoolName              String   @default("COLÉGIO")
+  currentSchoolYear       Int      @default(2026)
+  minPassingAverage       Float    @default(60)
+  attentionMinAverage     Float    @default(50)
+  maxTrimesterGrade       Float    @default(100)
+  allowTeacherContactView Boolean  @default(false)
+  updatedAt               DateTime @updatedAt
+  updatedById             String?
+  updatedBy               User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  severity  String   @default("INFO") // INFO | WARNING | CRITICAL | POSITIVE
+  linkUrl   String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}

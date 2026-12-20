@@ -1,3 +1,12 @@
-.vercel
 node_modules
+.next
+out
+.env
+.env.local
+prisma/dev.db
+prisma/dev.db-journal
+prisma/dev.db-wal
+prisma/dev.db-shm
+*.tsbuildinfo
+.vercel
 .DS_Store
